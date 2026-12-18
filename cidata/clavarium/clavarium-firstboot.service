@@ -1,0 +1,20 @@
+[Unit]
+Description=Clavarium: installation au premier démarrage
+Wants=network-online.target
+After=network-online.target
+# The console is ours until it is done: the login prompt comes after.
+Before=getty@tty1.service serial-getty@ttyS0.service
+ConditionPathExists=!/var/lib/clavarium-install/done
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/clavarium-firstboot
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

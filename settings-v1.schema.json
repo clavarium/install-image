@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clavarium.org/install/settings-v1.json",
+  "title": "Clavarium : réglages d'installation, version 1",
+  "description": "Le même fichier pour la clé d'installation (clavarium/settings.json, 4096 octets complétés d'espaces) et pour l'installateur (install.sh --config FICHIER). Sans domaine : mode essai, sur la machine seulement.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "$schema": { "const": "https://clavarium.org/install/settings-v1.json" },
+    "version": { "const": 1 },
+    "nom": {
+      "description": "Nom de l'instance (sous son icône, dans son onglet) ; donne aussi le nom de la machine.",
+      "type": "string",
+      "pattern": "^([A-Za-z0-9]([A-Za-z0-9 ._-]{0,28}[A-Za-z0-9.])?)?$"
+    },
+    "domaine": {
+      "description": "Adresse des personnes (https://DOMAINE). Vide ou absent : mode essai.",
+      "type": "string",
+      "pattern": "^(([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24})?$"
+    },
+    "operateurs": {
+      "description": "Adresses e-mail des opérateurs ; au moins une avec un domaine. La première devient l'administrateur.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\\.)+[a-z]{2,24}$" },
+      "uniqueItems": true,
+      "maxItems": 20
+    },
+    "fuseau": {
+      "description": "Fuseau horaire.",
+      "type": "string",
+      "pattern": "^([A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}|UTC)$",
+      "default": "Europe/Paris"
+    },
+    "canal": {
+      "description": "Canal des mises à jour.",
+      "enum": ["latest", "beta", "next"],
+      "default": "latest"
+    },
+    "relais": {
+      "description": "Avec un domaine. La machine relais (nom ou IPv4) si cette instance l'installe ; ou le domaine de l'instance principale dont on rejoint le relais (avec un code d'invitation, demandé à l'écran).",
+      "type": "string",
+      "pattern": "^((([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24})|(([0-9]{1,3}\\.){3}[0-9]{1,3}))?$"
+    },
+    "compte_relais": {
+      "description": "Compte SSH (avec sudo) de la machine relais, quand cette instance l'installe. Défaut : root.",
+      "type": "string",
+      "pattern": "^([a-z_][a-z0-9_-]{0,31})?$"
+    },
+    "cle_ssh": {
+      "description": "Une clé SSH publique (une ligne). Absente : pas de serveur SSH.",
+      "type": "string",
+      "pattern": "^((ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\\.com|sk-ecdsa-sha2-nistp256@openssh\\.com) [A-Za-z0-9+/=]{40,}( [ -~]{0,100})?)?$"
+    },
+    "langue": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}_[A-Z]{2}\\.UTF-8$",
+      "default": "fr_FR.UTF-8"
+    },
+    "clavier": {
+      "type": "string",
+      "pattern": "^[a-z]{2,8}$",
+      "default": "fr"
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "domaine": { "minLength": 1 } }, "required": ["domaine"] },
+      "then": { "required": ["operateurs"], "properties": { "operateurs": { "minItems": 1 } } }
+    },
+    {
+      "if": { "properties": { "relais": { "minLength": 1 } }, "required": ["relais"] },
+      "then": { "required": ["domaine"], "properties": { "domaine": { "minLength": 1 } } }
+    }
+  ]
+}

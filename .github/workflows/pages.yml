@@ -1,0 +1,39 @@
+# Builds the install image, cuts it into pieces under 100 MB with their manifest,
+# and serves them on GitHub Pages, where the install page on clavarium.org reads them
+# (Pages lets a web page read its files; release files do not).
+name: Build and publish the image
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: ./build.sh --out "$RUNNER_TEMP/clavarium-install.img"
+      - name: Cut it into pieces
+        run: |
+          sh pieces.sh "$RUNNER_TEMP/clavarium-install.img" "$RUNNER_TEMP/site"
+          cp site/index.html "$RUNNER_TEMP/site/"
+          cp settings-v1.schema.json "$RUNNER_TEMP/site/"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

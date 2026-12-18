@@ -1,0 +1,211 @@
+#!/bin/sh
+# Clavarium install image: REPLACES the mini ISO's scripts/casper-premount/30mini-iso-menu
+# (added to the mini ISO's initrd as a last cpio archive, whose files win).
+#
+# The original shows a menu to pick an Ubuntu version, then kexecs twice: step 1
+# reserves RAM above 4 GiB, step 2 downloads the ISO into it and boots it. Here:
+#   step 1: checks the settings are on the stick, finds THE internal disk, asks the one
+#           confirmation, picks the newest Ubuntu Server 26.04 by itself;
+#   step 2: as the original, plus "autoinstall" and the chosen disk on the final
+#           kernel's command line (the original drops every extra parameter).
+
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case $1 in prereqs) prereqs; exit 0 ;; esac
+
+. /scripts/casper-functions
+. /scripts/casper-helpers
+. /scripts/casper
+
+is_casper_path() { return 0; }
+mountpoint=/cdrom
+STREAM=https://releases.ubuntu.com/streams/v1/com.ubuntu.releases:ubuntu-server.json
+MIRROR=https://releases.ubuntu.com
+SERIES=26.04
+
+say() { printf '%s\n' "$*" > /dev/console; }
+stop_here() {
+    say ""
+    say "  $*"
+    say ""
+    say "  Rien n'a été effacé. Retirez la clé et redémarrez (bouton d'alimentation)."
+    while :; do sleep 3600; done
+}
+
+# Parameters kept through both kexecs: the consoles, and ours.
+# Only what comes before "---" (after it: what the installed system keeps, the consoles).
+KEEP=""; TARGET=""
+for x in $(cat /proc/cmdline); do
+    case $x in
+        ---) break ;;
+        console=*) KEEP="$KEEP $x"; TARGET="$TARGET $x" ;;
+        clavarium.*) KEEP="$KEEP $x" ;;
+    esac
+done
+
+# The disk the stick is: never a target.
+boot_disk() {
+    dev=$(awk -v m="$mountpoint" '$2 == m { print $1; exit }' /proc/mounts)
+    dev=${dev#/dev/}
+    [ -n "$dev" ] || return 0
+    if [ -e "/sys/class/block/$dev/partition" ]; then
+        p=$(readlink -f "/sys/class/block/$dev/..")
+        echo "${p##*/}"
+    else
+        echo "$dev"
+    fi
+}
+
+# Internal disks: not removable, not on USB, not the stick, not an SD card.
+internal_disks() {
+    skip=$(boot_disk)
+    for d in /sys/block/*; do
+        n=${d##*/}
+        case $n in loop*|ram*|sr*|pmem*|dm-*|md*|zram*|fd*|nbd*|mmcblk*boot*|mmcblk*rpmb) continue ;; esac
+        [ "$n" = "$skip" ] && continue
+        [ "$(cat "$d/removable" 2>/dev/null)" = 1 ] && continue
+        [ "$(cat "$d/size" 2>/dev/null || echo 0)" -gt 0 ] || continue
+        case $(readlink -f "$d") in */usb*) continue ;; esac
+        [ "$(cat "$d/device/type" 2>/dev/null)" = SD ] && continue
+        echo "$n"
+    done
+}
+
+disk_model() {  # udev's full name first (sysfs cuts SATA names at 16 characters)
+    m=$(udevadm info --query=property --name="/dev/$1" 2>/dev/null | sed -n 's/^ID_MODEL=//p' | tr '_' ' ')
+    [ -n "$m" ] || m=$(cat "/sys/block/$1/device/model" 2>/dev/null)
+    m=$(echo "$m" | sed 's/^ *//; s/ *$//')
+    [ -n "$m" ] && echo "$m" || echo "Disque $1"
+}
+
+disk_size() {  # as printed on the box: decimal Go / To
+    sectors=$(cat "/sys/block/$1/size")
+    gb=$(( sectors / 2000000 ))   # 512-byte sectors -> 10^9 bytes
+    if [ "$gb" -ge 1000 ]; then
+        echo "$(( gb / 1000 )),$(( (gb % 1000) / 100 )) To"
+    else
+        echo "$gb Go"
+    fi
+}
+
+disk_content() {
+    win=""; any=""
+    for p in /sys/block/$1/$1*; do
+        [ -e "$p/partition" ] || continue
+        t=$(blkid -o value -s TYPE "/dev/${p##*/}" 2>/dev/null)
+        [ -n "$t" ] && any=1
+        [ "$t" = ntfs ] && win=1
+    done
+    if [ -n "$win" ]; then echo "Windows et tout son contenu"
+    elif [ -n "$any" ]; then echo "tout son contenu"
+    else echo "disque vide"
+    fi
+}
+
+# Newest Ubuntu Server $SERIES live ISO in the release stream: path sha256 size.
+pick_iso() {
+    wget -q -O /tmp/server.json "$STREAM" || return 1
+    awk -v series="$SERIES" '
+        /"path": / { p=$2; gsub(/[",]/, "", p); inp=(p ~ ("/ubuntu-" series "(\\.[0-9]+)?-live-server-amd64\\.iso$")); s=""; z=""; if (inp) cur=p }
+        inp && /"sha256": / { s=$2; gsub(/[",]/, "", s); sha[cur]=s }
+        inp && /"size": /   { z=$2; gsub(/[",]/, "", z); size[cur]=z }
+        END {
+            best=""; bp=-1
+            for (k in sha) {
+                v=k; sub(".*/ubuntu-" series, "", v); sub("-live-server.*", "", v); sub("^\\.", "", v)
+                n=(v == "" ? 0 : v + 0)
+                if (n > bp && size[k] != "") { bp=n; best=k }
+            }
+            if (best != "") print best, sha[best], size[best]
+        }' /tmp/server.json
+}
+
+clav_step1() {
+    setfont /usr/lib/mini-iso-tools/subiquity.psf 2>/dev/null || true
+    find_livefs 0
+
+    say ""
+    say "  ===== Installation de Clavarium ====="
+    say ""
+    # The settings are read and checked by the installer (python3, before any disk is
+    # touched): this busybox has no JSON reader. Here: they are there, and are JSON.
+    mkdir -p /run/clavarium-settings
+    dev=$(blkid -L CLAVARIUM 2>/dev/null)
+    [ -n "$dev" ] && mount -t vfat -o ro "$dev" /run/clavarium-settings \
+        || stop_here "La partition CLAVARIUM de la clé est introuvable."
+    first=$(tr -d ' \t\r\n' < /run/clavarium-settings/clavarium/settings.json 2>/dev/null | cut -c1)
+    # For display only: "nom" when it is a plain string (no escapes); the checks come later.
+    name=$(sed -n 's/.*"nom"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9 ._-]\{1,30\}\)".*/\1/p' \
+        /run/clavarium-settings/clavarium/settings.json 2>/dev/null | sed -n 1p)
+    umount /run/clavarium-settings
+    [ "$first" = "{" ] || stop_here "Réglages : clavarium/settings.json manque ou n'est pas du JSON."
+
+    disks=$(internal_disks)
+    count=$(echo $disks | wc -w)
+    if [ "$count" -eq 0 ]; then
+        stop_here "Aucun disque interne trouvé (les clés et disques USB sont ignorés)."
+    elif [ "$count" -gt 1 ]; then
+        say "  Plusieurs disques internes trouvés :"
+        for d in $disks; do say "    - $(disk_model "$d"), $(disk_size "$d")"; done
+        stop_here "Clavarium s'installe sur une machine qui n'a qu'un disque interne. Débranchez les autres."
+    fi
+    disk=$disks
+    say "  Machine : ${name:-Clavarium}"
+    say "  Durée : environ 45 min en tout, ne débranchez pas."
+    say ""
+    say "  Effacer $(disk_model "$disk") $(disk_size "$disk") ($(disk_content "$disk")) ?"
+    printf '  Tapez oui pour effacer (Type yes to erase), autre chose pour arrêter : ' > /dev/console
+    read -r answer < /dev/console
+    case "$answer" in oui|OUI|Oui|yes|YES|Yes) ;; *) stop_here "Arrêté à votre demande. (Stopped: nothing was changed.)" ;; esac
+    KEEP="$KEEP clavarium.disk=$disk clavarium.sectors=$(cat /sys/block/$disk/size)"
+
+    configure_networking
+    say "  Recherche d'Ubuntu Server $SERIES ..."
+    tries=0
+    until set -- $(pick_iso) && [ $# -eq 3 ]; do
+        tries=$((tries + 1))
+        [ $tries -lt 5 ] || stop_here "Ubuntu Server $SERIES introuvable en ligne. Branchez un câble réseau (ou le partage de connexion USB d'un téléphone) et recommencez."
+        sleep 5
+    done
+    MEDIA_URL="$MIRROR/$1"; MEDIA_256SUM=$2; MEDIA_SIZE=$3
+    say "  Chargement de ${MEDIA_URL##*/} ($((MEDIA_SIZE / 1000000)) Mo) en mémoire ..."
+
+    memmap_size="$(/usr/lib/mini-iso-tools/get_memmap_directive "$MEDIA_SIZE")" \
+        || stop_here "Pas assez de mémoire vive pour charger Ubuntu (il faut au moins 6 Go)."
+    kexec --command-line="iso-url=$MEDIA_URL iso-size=$MEDIA_SIZE iso-256sum=$MEDIA_256SUM iso-chooser-step2 memmap=$memmap_size nokaslr$KEEP ---$TARGET" \
+        --load "$mountpoint/casper/vmlinuz" --initrd="$mountpoint/casper/initrd"
+    kexec --exec
+}
+
+clav_step2() {
+    configure_networking
+    target=/dev/pmem0
+    [ -e $target ] || stop_here "Mémoire réservée introuvable ($target)."
+    say "  Téléchargement de $URL ..."
+    wget "$URL" -O "$target" || stop_here "Téléchargement interrompu. Vérifiez le réseau et recommencez."
+    say "  Vérification ..."
+    /usr/lib/mini-iso-tools/checksum-device $target "$MEDIA_SIZE" "$MEDIA_256SUM" \
+        || stop_here "Le fichier téléchargé est abîmé (somme de contrôle). Recommencez."
+    modprobe isofs
+    mount -o ro "$target" "$mountpoint"
+    [ -n "$MEMMAP" ] || panic "memmap directive not found"
+    # autoinstall: no question from the installer (the one confirmation was above).
+    # noprompt: no "remove the medium" pause before the reboot.
+    kexec --command-line="live-media=$target $MEMMAP nokaslr autoinstall ds=nocloud noprompt$KEEP ---$TARGET" \
+        --load "$mountpoint/casper/vmlinuz" --initrd="$mountpoint/casper/initrd"
+    kexec --exec
+}
+
+for x in $(cat /proc/cmdline); do
+    case $x in
+        iso-chooser-*)  MENU_STEP=$x ;;
+        iso-size=*)     MEDIA_SIZE="${x#iso-size=}" ;;
+        iso-256sum=*)   MEDIA_256SUM="${x#iso-256sum=}" ;;
+        memmap=*)       MEMMAP="$x" ;;
+    esac
+done
+
+case "$MENU_STEP" in
+    iso-chooser-menu)  clav_step1 ;;
+    iso-chooser-step2) clav_step2 ;;
+esac

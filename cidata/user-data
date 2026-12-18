@@ -1,0 +1,16 @@
+#cloud-config
+# Clavarium install image: FIXED autoinstall. Its early command reads the
+# settings (partition CLAVARIUM), checks the disk chosen before the download,
+# and writes the real configuration to /autoinstall.yaml, which the installer
+# reads again after the early commands.
+autoinstall:
+  version: 1
+  early-commands:
+    - ["/bin/sh", "-c", "mkdir -p /run/clavarium-cidata && mount -o ro LABEL=CIDATA /run/clavarium-cidata && /bin/bash /run/clavarium-cidata/clavarium/gen-autoinstall.sh"]
+  # SAFETY: replaced by gen-autoinstall.sh. If that ever did not happen, this
+  # matches no disk and the installer stops, instead of picking one itself.
+  storage:
+    layout:
+      name: direct
+      match:
+        serial: clavarium-no-such-disk
