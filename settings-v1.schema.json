@@ -1,76 +1,78 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clavarium.org/install/settings-v1.json",
-  "title": "Clavarium : réglages d'installation, version 1",
-  "description": "Le même fichier pour la clé d'installation (clavarium/settings.json, 4096 octets complétés d'espaces) et pour l'installateur (install.sh --config FICHIER). Sans domaine : mode essai, sur la machine seulement.",
+  "title": "Clavarium install settings, version 1",
+  "description": "One file for the install stick (clavarium/settings.json, 4096 bytes padded with spaces) and for the installer (install.sh --config FILE). No domain: trial mode, on this machine only.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version"],
   "properties": {
     "$schema": { "const": "https://clavarium.org/install/settings-v1.json" },
     "version": { "const": 1 },
-    "nom": {
-      "description": "Nom de l'instance (sous son icône, dans son onglet) ; donne aussi le nom de la machine.",
+    "name": {
+      "description": "Name of the instance (under its icon, in its tab); also gives the machine name.",
       "type": "string",
       "pattern": "^([A-Za-z0-9]([A-Za-z0-9 ._-]{0,28}[A-Za-z0-9.])?)?$"
     },
-    "domaine": {
-      "description": "Adresse des personnes (https://DOMAINE). Vide ou absent : mode essai.",
+    "domain": {
+      "description": "Address people use (https://DOMAIN). Empty or absent: trial mode.",
       "type": "string",
       "pattern": "^(([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24})?$"
     },
-    "operateurs": {
-      "description": "Adresses e-mail des opérateurs ; au moins une avec un domaine. La première devient l'administrateur.",
+    "operators": {
+      "description": "Operators' e-mail addresses; at least one with a domain. The first becomes the administrator.",
       "type": "array",
       "items": { "type": "string", "pattern": "^[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\\.)+[a-z]{2,24}$" },
       "uniqueItems": true,
       "maxItems": 20
     },
-    "fuseau": {
-      "description": "Fuseau horaire.",
+    "timezone": {
+      "description": "Time zone.",
       "type": "string",
       "pattern": "^([A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}|UTC)$",
       "default": "Europe/Paris"
     },
-    "canal": {
-      "description": "Canal des mises à jour.",
+    "channel": {
+      "description": "Update channel.",
       "enum": ["latest", "beta", "next"],
       "default": "latest"
     },
-    "relais": {
-      "description": "Avec un domaine. La machine relais (nom ou IPv4) si cette instance l'installe ; ou le domaine de l'instance principale dont on rejoint le relais (avec un code d'invitation, demandé à l'écran).",
+    "relay": {
+      "description": "Needs a domain. The relay machine (name or IPv4) when this instance sets it up; or the domain of the main instance whose relay this one joins (with an invitation code, asked on screen).",
       "type": "string",
       "pattern": "^((([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24})|(([0-9]{1,3}\\.){3}[0-9]{1,3}))?$"
     },
-    "compte_relais": {
-      "description": "Compte SSH (avec sudo) de la machine relais, quand cette instance l'installe. Défaut : root.",
+    "relay_user": {
+      "description": "SSH account (with sudo) on the relay machine, when this instance sets it up. Default: root.",
       "type": "string",
       "pattern": "^([a-z_][a-z0-9_-]{0,31})?$"
     },
-    "cle_ssh": {
-      "description": "Une clé SSH publique (une ligne). Absente : pas de serveur SSH.",
+    "ssh_key": {
+      "description": "One public SSH key (one line). Absent: no SSH server.",
       "type": "string",
       "pattern": "^((ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\\.com|sk-ecdsa-sha2-nistp256@openssh\\.com) [A-Za-z0-9+/=]{40,}( [ -~]{0,100})?)?$"
     },
-    "langue": {
+    "locale": {
+      "description": "Locale of the installed system. Its language (fr in fr_FR.UTF-8) also picks the stick's messages.",
       "type": "string",
       "pattern": "^[a-z]{2,3}_[A-Z]{2}\\.UTF-8$",
-      "default": "fr_FR.UTF-8"
+      "default": "en_US.UTF-8"
     },
-    "clavier": {
+    "keyboard": {
+      "description": "Keyboard layout, for example us or fr.",
       "type": "string",
       "pattern": "^[a-z]{2,8}$",
-      "default": "fr"
+      "default": "us"
     }
   },
   "allOf": [
     {
-      "if": { "properties": { "domaine": { "minLength": 1 } }, "required": ["domaine"] },
-      "then": { "required": ["operateurs"], "properties": { "operateurs": { "minItems": 1 } } }
+      "if": { "properties": { "domain": { "minLength": 1 } }, "required": ["domain"] },
+      "then": { "required": ["operators"], "properties": { "operators": { "minItems": 1 } } }
     },
     {
-      "if": { "properties": { "relais": { "minLength": 1 } }, "required": ["relais"] },
-      "then": { "required": ["domaine"], "properties": { "domaine": { "minLength": 1 } } }
+      "if": { "properties": { "relay": { "minLength": 1 } }, "required": ["relay"] },
+      "then": { "required": ["domain"], "properties": { "domain": { "minLength": 1 } } }
     }
   ]
 }

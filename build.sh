@@ -52,6 +52,8 @@ xorriso -osirrox on -indev "$CACHE/$MINI" -extract /casper/initrd "$WORK/initrd.
     -extract /md5sum.txt "$WORK/md5sum.txt" >/dev/null 2>&1
 chmod u+w "$WORK/initrd.orig" "$WORK/md5sum.txt"
 install -m 0755 initrd/30mini-iso-menu "$WORK/ovl/scripts/casper-premount/30mini-iso-menu"
+install -d "$WORK/ovl/clavarium/i18n"      # the stick's translations, for the boot step
+install -m 0644 cidata/clavarium/i18n/*.sh "$WORK/ovl/clavarium/i18n/"
 (cd "$WORK/ovl" && find . | LC_ALL=C sort | cpio -o -H newc --owner=0:0 --quiet) > "$WORK/overlay.cpio"
 cp "$WORK/initrd.orig" "$WORK/initrd"
 pad=$(( (512 - $(stat -c %s "$WORK/initrd") % 512) % 512 ))
@@ -73,7 +75,7 @@ loadfont unicode
 set menu_color_normal=white/black
 set menu_color_highlight=black/light-gray
 
-menuentry "Installer Clavarium (Ubuntu Server 26.04)" {
+menuentry "Install Clavarium (Ubuntu Server 26.04)" {
     set gfxpayload=keep
     linux  /casper/vmlinuz iso-chooser-menu ip=dhcp $CONSOLE ---
     initrd /casper/initrd
@@ -88,16 +90,16 @@ else
 {
   "$schema": "https://clavarium.org/install/settings-v1.json",
   "version": 1,
-  "nom": "",
-  "domaine": "",
-  "operateurs": [],
-  "fuseau": "Europe/Paris",
-  "canal": "latest",
-  "relais": "",
-  "compte_relais": "",
-  "cle_ssh": "",
-  "langue": "fr_FR.UTF-8",
-  "clavier": "fr"
+  "name": "",
+  "domain": "",
+  "operators": [],
+  "timezone": "Europe/Paris",
+  "channel": "latest",
+  "relay": "",
+  "relay_user": "",
+  "ssh_key": "",
+  "locale": "en_US.UTF-8",
+  "keyboard": "us"
 }
 EOF
 fi
@@ -117,7 +119,7 @@ mcopy -i "$WORK/clavarium.fat" "$WORK/settings.json" ::/clavarium/settings.json
 mkfs.vfat -n CIDATA -i 0C1A7A02 -C "$WORK/cidata.fat" $((4 * 1024)) >/dev/null
 mcopy -i "$WORK/cidata.fat" cidata/user-data cidata/meta-data ::/
 mmd -i "$WORK/cidata.fat" ::/clavarium
-mcopy -i "$WORK/cidata.fat" cidata/clavarium/* "$WORK/cidata/settings-v1.schema.json" ::/clavarium/
+mcopy -s -i "$WORK/cidata.fat" cidata/clavarium/* "$WORK/cidata/settings-v1.schema.json" ::/clavarium/
 
 # 6. The image: the ISO rebuilt with its own boot setup, the two partitions appended.
 rm -f "$OUT"

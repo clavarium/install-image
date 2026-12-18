@@ -7,16 +7,40 @@ ETC=/etc/clavarium-install
 LOG=/var/log/clavarium-firstboot.log
 . "$ETC/settings.sh"
 
+# Messages: English here; $ETC/i18n/<lang>.sh replaces them (see settings.sh).
+# A %s is filled in by printf.
+F_TITLE='Clavarium: install'
+F_DURATION='About 30 min more (45 min in all). Do not unplug.'
+F_FAILED='FAILED: %s'
+F_DETAILS='Details: %s. Restart to try again.'
+F_SETTINGS='settings: %s'
+F_NETWORK='Waiting for the network ...'
+F_ALREADY='Clavarium is already online (%s).'
+F_E_DOWNLOAD='downloading the installer'
+F_E_INSTALL='installing Clavarium'
+F_INSTALLED='Clavarium installed in %s min.'
+F_LOCAL='%s (on this machine only: trial mode)'
+F_E_ONLINE='going online'
+F_CODE='Now type the invitation code (8 characters).'
+F_CODE_ENTER='(Enter with no code: this machine sets up the relay %s itself): '
+F_RELAY_FAILED='The relay setup did not work. Try again.'
+F_CODE_FAILED='This code did not work. Try again (or ask for a new one).'
+F_READY='Clavarium is ready'
+F_ADDRESS='Address: %s'
+F_OTHERS='Other operators, to add in Settings: %s'
+
+say() { fmt=$1; shift; printf "  $fmt\n" "$@"; }
 banner() { echo; echo "  ===== $* ====="; echo; }
-again() { echo; echo "  ÉCHEC : $*"; echo "  Détails : $LOG. Redémarrez pour réessayer."; exit 1; }
+again() { echo; say "$F_FAILED" "$*"; say "$F_DETAILS" "$LOG"; exit 1; }
 
 main() {
 
-banner "Clavarium : installation"
-echo "  Environ 30 min encore (45 min en tout), ne débranchez pas."
-clav_load "$ETC/settings.json" || again "réglages : $CLAV_ERROR"
+clav_load "$ETC/settings.json" || { banner "$F_TITLE"; again "$(printf "$F_SETTINGS" "$CLAV_ERROR")"; }
+clav_i18n "$ETC/i18n"
+banner "$F_TITLE"
+say "$F_DURATION"
 
-echo "  Attente du réseau ..."
+say "$F_NETWORK"
 for i in $(seq 1 60); do curl -fsS -o /dev/null --max-time 5 https://clavarium.org/ && break; sleep 5; done
 
 # apt at first boot (cloud-init, daily updates) may hold the lock: wait for it
@@ -27,21 +51,21 @@ echo 'DPkg::Lock::Timeout "1200";' > /etc/apt/apt.conf.d/90clavarium-lock-wait
 # after the switch (seen in the relay test: a crash while waiting for the certificate).
 online() { grep -q -- "--public-origin https://$CLAV_DOMAIN\b" /etc/systemd/system/clavarium.service 2>/dev/null; }
 if [ -n "$CLAV_DOMAIN" ] && online; then
-    echo "  Clavarium est déjà en ligne (https://$CLAV_DOMAIN)."
+    say "$F_ALREADY" "https://$CLAV_DOMAIN"
 else
     args=(--channel "$CLAV_CHANNEL")
     [ -z "$CLAV_NAME" ] || args+=(--name "$CLAV_NAME")
     start=$(date +%s)
-    curl -fsSL https://clavarium.org/install.sh -o /run/clavarium-install.sh || again "téléchargement de l'installateur"
-    bash /run/clavarium-install.sh "${args[@]}" < /dev/null || again "installation de Clavarium"
-    echo "  Clavarium installé en $(( ($(date +%s) - start) / 60 )) min."
+    curl -fsSL https://clavarium.org/install.sh -o /run/clavarium-install.sh || again "$F_E_DOWNLOAD"
+    bash /run/clavarium-install.sh "${args[@]}" < /dev/null || again "$F_E_INSTALL"
+    say "$F_INSTALLED" "$(( ($(date +%s) - start) / 60 ))"
 fi
 admin=${CLAV_OPERATORS%%,*}
 case $CLAV_MODE in
     local)
-        address="http://127.0.0.1:7717 (sur cette machine seulement : mode essai)" ;;
+        address=$(printf "$F_LOCAL" "http://127.0.0.1:7717") ;;
     direct)
-        online || /usr/local/bin/clavarium online --port --domain "$CLAV_DOMAIN" --admin "$admin" || online || again "mise en ligne"
+        online || /usr/local/bin/clavarium online --port --domain "$CLAV_DOMAIN" --admin "$admin" || online || again "$F_E_ONLINE"
         address="https://$CLAV_DOMAIN" ;;
     relay)
         # A code: this machine joins the relay of the principal named in "relay".
@@ -49,17 +73,17 @@ case $CLAV_MODE in
         # relay machine) and becomes its principal.
         while ! online; do
             echo
-            echo "  Tapez maintenant le code d'invitation (8 caractères)."
-            read -r -p "  (Entrée sans code : cette machine installe elle-même le relais $CLAV_RELAY) : " code
+            say "$F_CODE"
+            read -r -p "  $(printf "$F_CODE_ENTER" "$CLAV_RELAY")" code
             code=$(printf '%s' "$code" | tr -d ' ')
             if [ -z "$code" ]; then
                 ruser=()
                 [ -z "$CLAV_RELAY_USER" ] || ruser=(--relay-user "$CLAV_RELAY_USER")
                 /usr/local/bin/clavarium online --relay "$CLAV_RELAY" "${ruser[@]}" --domain "$CLAV_DOMAIN" --admin "$admin" || online && break
-                echo "  La mise en place du relais n'a pas abouti. Réessayez."
+                say "$F_RELAY_FAILED"
             else
                 /usr/local/bin/clavarium online --relay "$CLAV_RELAY" --domain "$CLAV_DOMAIN" --admin "$admin" --join "$code" || online && break
-                echo "  Ce code n'a pas marché. Réessayez (ou demandez-en un nouveau)."
+                say "$F_CODE_FAILED"
             fi
         done
         address="https://$CLAV_DOMAIN" ;;
@@ -68,9 +92,9 @@ others=${CLAV_OPERATORS#"$admin"}; others=${others#,}
 
 mkdir -p /var/lib/clavarium-install
 touch /var/lib/clavarium-install/done
-banner "Clavarium est prêt"
-echo "  Adresse : $address"
-[ -z "$others" ] || echo "  Autres opérateurs à ajouter dans Réglages : $others"
+banner "$F_READY"
+say "$F_ADDRESS" "$address"
+[ -z "$others" ] || say "$F_OTHERS" "$others"
 echo
 }
 

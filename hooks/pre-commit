@@ -1,0 +1,8 @@
+#!/bin/sh
+# BEFORE A COMMIT: what can never be taken back. Once a name or a French line is
+# in a commit it is in the history; the full suite waits for pre-push.
+set -u
+here="$(dirname "$0")"
+python3 "${here}/../tools/check-ai-names.py" staged || exit 1
+python3 "${here}/../tools/check-language.py" staged || exit 1
+exec "${here}/guard.sh"

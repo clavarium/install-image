@@ -7,7 +7,8 @@
 #   step 1: checks the settings are on the stick, finds THE internal disk, asks the one
 #           confirmation, picks the newest Ubuntu Server 26.04 by itself;
 #   step 2: as the original, plus "autoinstall" and the chosen disk on the final
-#           kernel's command line (the original drops every extra parameter).
+#           kernel's command line (the original drops every extra parameter), and
+#           the language of the messages (clavarium.lang).
 
 PREREQ=""
 prereqs() { echo "$PREREQ"; }
@@ -23,22 +24,60 @@ STREAM=https://releases.ubuntu.com/streams/v1/com.ubuntu.releases:ubuntu-server.
 MIRROR=https://releases.ubuntu.com
 SERIES=26.04
 
-say() { printf '%s\n' "$*" > /dev/console; }
+# Messages: English here. /clavarium/i18n/<lang>.sh (the stick's cidata/clavarium/i18n,
+# copied into this initrd by build.sh) replaces them: plain sh assignments, nothing
+# else. The language comes from "locale" in the settings (step 1), then from
+# clavarium.lang on the command line (step 2). A %s is filled in by printf.
+I18N=/clavarium/i18n
+B_TITLE='Installing Clavarium'
+B_NOTHING="Nothing was erased. Remove the stick and restart (power button)."
+B_E_PARTITION="The stick's CLAVARIUM partition was not found."
+B_E_SETTINGS='Settings: clavarium/settings.json is missing or is not JSON.'
+B_E_NO_DISK='No internal disk found (USB sticks and disks are ignored).'
+B_SEVERAL='Several internal disks found:'
+B_E_SEVERAL='Clavarium installs on a machine with only one internal disk. Unplug the others.'
+B_DISK='Disk %s'
+B_GB='GB'; B_TB='TB'; B_DECIMAL='.'
+B_WINDOWS='Windows and everything on it'
+B_ALL='everything on it'
+B_EMPTY='empty disk'
+B_MACHINE='Machine: %s'
+B_DURATION='Time: about 45 min in all. Do not unplug.'
+B_ERASE='Erase %s %s (%s)?'
+B_TYPE_YES='Type yes to erase, anything else to stop: '
+B_YES='yes'; B_Y='y'
+B_STOPPED='Stopped at your request.'
+B_SEARCH='Looking for Ubuntu Server %s ...'
+B_E_ONLINE='Ubuntu Server %s not found online. Plug in a network cable (or a phone with USB tethering) and start again.'
+B_LOADING='Loading %s (%s MB) into memory ...'
+B_E_RAM='Not enough memory to load Ubuntu (6 GB at least).'
+B_E_RESERVED='Reserved memory not found (%s).'
+B_DOWNLOAD='Downloading %s ...'
+B_E_DOWNLOAD='Download interrupted. Check the network and start again.'
+B_CHECKING='Checking ...'
+B_E_CHECKSUM='The downloaded file is damaged (checksum). Start again.'
+
+clav_i18n() {   # $1: a language code, from the settings or the command line
+    case $1 in ''|*[!a-z]*) return 0 ;; esac
+    [ ! -r "$I18N/$1.sh" ] || . "$I18N/$1.sh"
+}
+say() { fmt=$1; shift; printf "$fmt\n" "$@" > /dev/console; }
 stop_here() {
     say ""
-    say "  $*"
+    say "  $(printf "$@")"
     say ""
-    say "  Rien n'a été effacé. Retirez la clé et redémarrez (bouton d'alimentation)."
+    say "  $B_NOTHING"
     while :; do sleep 3600; done
 }
 
 # Parameters kept through both kexecs: the consoles, and ours.
 # Only what comes before "---" (after it: what the installed system keeps, the consoles).
-KEEP=""; TARGET=""
+KEEP=""; TARGET=""; LANG_CODE=""
 for x in $(cat /proc/cmdline); do
     case $x in
         ---) break ;;
         console=*) KEEP="$KEEP $x"; TARGET="$TARGET $x" ;;
+        clavarium.lang=*) LANG_CODE=${x#*=} ;;
         clavarium.*) KEEP="$KEEP $x" ;;
     esac
 done
@@ -75,16 +114,16 @@ disk_model() {  # udev's full name first (sysfs cuts SATA names at 16 characters
     m=$(udevadm info --query=property --name="/dev/$1" 2>/dev/null | sed -n 's/^ID_MODEL=//p' | tr '_' ' ')
     [ -n "$m" ] || m=$(cat "/sys/block/$1/device/model" 2>/dev/null)
     m=$(echo "$m" | sed 's/^ *//; s/ *$//')
-    [ -n "$m" ] && echo "$m" || echo "Disque $1"
+    [ -n "$m" ] && echo "$m" || printf "$B_DISK\n" "$1"
 }
 
-disk_size() {  # as printed on the box: decimal Go / To
+disk_size() {  # as printed on the box: decimal GB / TB
     sectors=$(cat "/sys/block/$1/size")
     gb=$(( sectors / 2000000 ))   # 512-byte sectors -> 10^9 bytes
     if [ "$gb" -ge 1000 ]; then
-        echo "$(( gb / 1000 )),$(( (gb % 1000) / 100 )) To"
+        echo "$(( gb / 1000 ))$B_DECIMAL$(( (gb % 1000) / 100 )) $B_TB"
     else
-        echo "$gb Go"
+        echo "$gb $B_GB"
     fi
 }
 
@@ -96,9 +135,9 @@ disk_content() {
         [ -n "$t" ] && any=1
         [ "$t" = ntfs ] && win=1
     done
-    if [ -n "$win" ]; then echo "Windows et tout son contenu"
-    elif [ -n "$any" ]; then echo "tout son contenu"
-    else echo "disque vide"
+    if [ -n "$win" ]; then echo "$B_WINDOWS"
+    elif [ -n "$any" ]; then echo "$B_ALL"
+    else echo "$B_EMPTY"
     fi
 }
 
@@ -124,68 +163,76 @@ clav_step1() {
     setfont /usr/lib/mini-iso-tools/subiquity.psf 2>/dev/null || true
     find_livefs 0
 
-    say ""
-    say "  ===== Installation de Clavarium ====="
-    say ""
     # The settings are read and checked by the installer (python3, before any disk is
     # touched): this busybox has no JSON reader. Here: they are there, and are JSON.
     mkdir -p /run/clavarium-settings
     dev=$(blkid -L CLAVARIUM 2>/dev/null)
     [ -n "$dev" ] && mount -t vfat -o ro "$dev" /run/clavarium-settings \
-        || stop_here "La partition CLAVARIUM de la clé est introuvable."
+        || stop_here "$B_E_PARTITION"
     first=$(tr -d ' \t\r\n' < /run/clavarium-settings/clavarium/settings.json 2>/dev/null | cut -c1)
-    # For display only: "nom" when it is a plain string (no escapes); the checks come later.
-    name=$(sed -n 's/.*"nom"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9 ._-]\{1,30\}\)".*/\1/p' \
+    # For display only: "name" when it is a plain string (no escapes), and the language
+    # of "locale" (fr in "fr_FR.UTF-8"); the checks come later.
+    name=$(sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9 ._-]\{1,30\}\)".*/\1/p' \
+        /run/clavarium-settings/clavarium/settings.json 2>/dev/null | sed -n 1p)
+    LANG_CODE=$(sed -n 's/.*"locale"[[:space:]]*:[[:space:]]*"\([a-z]\{2,3\}\)_[A-Z]\{2\}\.UTF-8".*/\1/p' \
         /run/clavarium-settings/clavarium/settings.json 2>/dev/null | sed -n 1p)
     umount /run/clavarium-settings
-    [ "$first" = "{" ] || stop_here "Réglages : clavarium/settings.json manque ou n'est pas du JSON."
+    clav_i18n "$LANG_CODE"
+    say ""
+    say "  ===== $B_TITLE ====="
+    say ""
+    [ "$first" = "{" ] || stop_here "$B_E_SETTINGS"
 
     disks=$(internal_disks)
     count=$(echo $disks | wc -w)
     if [ "$count" -eq 0 ]; then
-        stop_here "Aucun disque interne trouvé (les clés et disques USB sont ignorés)."
+        stop_here "$B_E_NO_DISK"
     elif [ "$count" -gt 1 ]; then
-        say "  Plusieurs disques internes trouvés :"
-        for d in $disks; do say "    - $(disk_model "$d"), $(disk_size "$d")"; done
-        stop_here "Clavarium s'installe sur une machine qui n'a qu'un disque interne. Débranchez les autres."
+        say "  $B_SEVERAL"
+        for d in $disks; do say "    - %s, %s" "$(disk_model "$d")" "$(disk_size "$d")"; done
+        stop_here "$B_E_SEVERAL"
     fi
     disk=$disks
-    say "  Machine : ${name:-Clavarium}"
-    say "  Durée : environ 45 min en tout, ne débranchez pas."
+    say "  $B_MACHINE" "${name:-Clavarium}"
+    say "  $B_DURATION"
     say ""
-    say "  Effacer $(disk_model "$disk") $(disk_size "$disk") ($(disk_content "$disk")) ?"
-    printf '  Tapez oui pour effacer (Type yes to erase), autre chose pour arrêter : ' > /dev/console
+    say "  $B_ERASE" "$(disk_model "$disk")" "$(disk_size "$disk")" "$(disk_content "$disk")"
+    printf '  %s' "$B_TYPE_YES" > /dev/console
     read -r answer < /dev/console
-    case "$answer" in oui|OUI|Oui|yes|YES|Yes) ;; *) stop_here "Arrêté à votre demande. (Stopped: nothing was changed.)" ;; esac
+    answer=$(echo "$answer" | tr 'A-Z' 'a-z')
+    # yes / y always; the translated words too (oui / o in French).
+    case "$answer" in yes|y|"$B_YES"|"$B_Y") ;; *) stop_here "$B_STOPPED" ;; esac
     KEEP="$KEEP clavarium.disk=$disk clavarium.sectors=$(cat /sys/block/$disk/size)"
+    [ -z "$LANG_CODE" ] || KEEP="$KEEP clavarium.lang=$LANG_CODE"
 
     configure_networking
-    say "  Recherche d'Ubuntu Server $SERIES ..."
+    say "  $B_SEARCH" "$SERIES"
     tries=0
     until set -- $(pick_iso) && [ $# -eq 3 ]; do
         tries=$((tries + 1))
-        [ $tries -lt 5 ] || stop_here "Ubuntu Server $SERIES introuvable en ligne. Branchez un câble réseau (ou le partage de connexion USB d'un téléphone) et recommencez."
+        [ $tries -lt 5 ] || stop_here "$B_E_ONLINE" "$SERIES"
         sleep 5
     done
     MEDIA_URL="$MIRROR/$1"; MEDIA_256SUM=$2; MEDIA_SIZE=$3
-    say "  Chargement de ${MEDIA_URL##*/} ($((MEDIA_SIZE / 1000000)) Mo) en mémoire ..."
+    say "  $B_LOADING" "${MEDIA_URL##*/}" "$((MEDIA_SIZE / 1000000))"
 
     memmap_size="$(/usr/lib/mini-iso-tools/get_memmap_directive "$MEDIA_SIZE")" \
-        || stop_here "Pas assez de mémoire vive pour charger Ubuntu (il faut au moins 6 Go)."
+        || stop_here "$B_E_RAM"
     kexec --command-line="iso-url=$MEDIA_URL iso-size=$MEDIA_SIZE iso-256sum=$MEDIA_256SUM iso-chooser-step2 memmap=$memmap_size nokaslr$KEEP ---$TARGET" \
         --load "$mountpoint/casper/vmlinuz" --initrd="$mountpoint/casper/initrd"
     kexec --exec
 }
 
 clav_step2() {
+    clav_i18n "$LANG_CODE"
     configure_networking
     target=/dev/pmem0
-    [ -e $target ] || stop_here "Mémoire réservée introuvable ($target)."
-    say "  Téléchargement de $URL ..."
-    wget "$URL" -O "$target" || stop_here "Téléchargement interrompu. Vérifiez le réseau et recommencez."
-    say "  Vérification ..."
+    [ -e $target ] || stop_here "$B_E_RESERVED" "$target"
+    say "  $B_DOWNLOAD" "$URL"
+    wget "$URL" -O "$target" || stop_here "$B_E_DOWNLOAD"
+    say "  $B_CHECKING"
     /usr/lib/mini-iso-tools/checksum-device $target "$MEDIA_SIZE" "$MEDIA_256SUM" \
-        || stop_here "Le fichier téléchargé est abîmé (somme de contrôle). Recommencez."
+        || stop_here "$B_E_CHECKSUM"
     modprobe isofs
     mount -o ro "$target" "$mountpoint"
     [ -n "$MEMMAP" ] || panic "memmap directive not found"

@@ -1,0 +1,7 @@
+#!/bin/sh
+# THE MESSAGE: no assistant signs it, and it is in English. pre-commit runs
+# before the message exists, so this is the only hook that can refuse it.
+set -u
+here="$(dirname "$0")"
+python3 "${here}/../tools/check-ai-names.py" message "$1" || exit 1
+exec python3 "${here}/../tools/check-language.py" message "$1"
