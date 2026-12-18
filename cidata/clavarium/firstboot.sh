@@ -61,11 +61,14 @@ else
     say "$F_INSTALLED" "$(( ($(date +%s) - start) / 60 ))"
 fi
 admin=${CLAV_OPERATORS%%,*}
+# The administrator's password, chosen on the install page: only its hash is here.
+pw=()
+[ -z "$CLAV_PASSWORD_HASH" ] || pw=(--password-hash "$CLAV_PASSWORD_HASH")
 case $CLAV_MODE in
     local)
         address=$(printf "$F_LOCAL" "http://127.0.0.1:7717") ;;
     direct)
-        online || /usr/local/bin/clavarium online --port --domain "$CLAV_DOMAIN" --admin "$admin" || online || again "$F_E_ONLINE"
+        online || /usr/local/bin/clavarium online --port --domain "$CLAV_DOMAIN" --admin "$admin" "${pw[@]}" || online || again "$F_E_ONLINE"
         address="https://$CLAV_DOMAIN" ;;
     relay)
         # A code: this machine joins the relay of the principal named in "relay".
@@ -79,10 +82,10 @@ case $CLAV_MODE in
             if [ -z "$code" ]; then
                 ruser=()
                 [ -z "$CLAV_RELAY_USER" ] || ruser=(--relay-user "$CLAV_RELAY_USER")
-                /usr/local/bin/clavarium online --relay "$CLAV_RELAY" "${ruser[@]}" --domain "$CLAV_DOMAIN" --admin "$admin" || online && break
+                /usr/local/bin/clavarium online --relay "$CLAV_RELAY" "${ruser[@]}" --domain "$CLAV_DOMAIN" --admin "$admin" "${pw[@]}" || online && break
                 say "$F_RELAY_FAILED"
             else
-                /usr/local/bin/clavarium online --relay "$CLAV_RELAY" --domain "$CLAV_DOMAIN" --admin "$admin" --join "$code" || online && break
+                /usr/local/bin/clavarium online --relay "$CLAV_RELAY" --domain "$CLAV_DOMAIN" --admin "$admin" "${pw[@]}" --join "$code" || online && break
                 say "$F_CODE_FAILED"
             fi
         done

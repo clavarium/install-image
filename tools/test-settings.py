@@ -63,6 +63,15 @@ ok(run({'version': 1, 'domain': 'home.example.org'}, 'check')[2].startswith('key
    'a domain needs operators')
 ok('line 1, column' in run('{"version": 1,', 'check')[2], 'invalid JSON: line and column')
 
+# The administrator's password, chosen on the install page: a bcrypt hash only, and only with a domain.
+HASH = '$2b$12$' + 'a' * 53
+ok(run({**good, 'password_hash': HASH}, 'get', 'password_hash')[1] == HASH, 'a chosen password: its hash read back')
+ok(run(good, 'get', 'password_hash')[1] == '', 'no chosen password: empty')
+for bad in ('secret', '$2b$04$' + 'a' * 53, HASH + 'a', '$1$' + 'a' * 57):
+    ok(run({**good, 'password_hash': bad}, 'check')[0] == 1, f'not a bcrypt hash refused: {bad[:12]}')
+ok(run({'version': 1, 'password_hash': HASH}, 'check')[2].startswith('key "domain": a chosen password'),
+   'a chosen password needs a domain')
+
 minimal = {'version': 1}
 for key, want in [('locale', 'en_US.UTF-8'), ('keyboard', 'us'), ('lang', 'en'), ('mode', 'local'), ('host', 'clavarium')]:
     ok(run(minimal, 'get', key)[1] == want, f'default {key} = {want}')

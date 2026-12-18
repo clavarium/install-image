@@ -4,7 +4,8 @@
 # sourced nor evaluated. Source this file, then: clav_load FILE.
 # On success: CLAV_NAME CLAV_HOST CLAV_DOMAIN CLAV_OPERATORS (comma-separated)
 # CLAV_TZ CLAV_CHANNEL CLAV_RELAY CLAV_RELAY_USER CLAV_SSH_KEY CLAV_LOCALE
-# CLAV_KEYBOARD CLAV_LANG (fr for fr_FR.UTF-8) CLAV_MODE (local | direct | relay).
+# CLAV_KEYBOARD CLAV_LANG (fr for fr_FR.UTF-8) CLAV_MODE (local | direct | relay)
+# CLAV_PASSWORD_HASH (the administrator's chosen password, as a bcrypt hash; or empty).
 # On failure: returns 1, CLAV_ERROR says why (the key, or the line and column).
 #
 # Messages: clav_i18n DIR sources DIR/<CLAV_LANG>.sh when it exists. Its plain
@@ -18,7 +19,7 @@ clav_load() {
     CLAV_OPERATORS=$(_g "$1" operators); CLAV_TZ=$(_g "$1" timezone); CLAV_CHANNEL=$(_g "$1" channel)
     CLAV_RELAY=$(_g "$1" relay); CLAV_RELAY_USER=$(_g "$1" relay_user); CLAV_SSH_KEY=$(_g "$1" ssh_key)
     CLAV_LOCALE=$(_g "$1" locale); CLAV_KEYBOARD=$(_g "$1" keyboard); CLAV_MODE=$(_g "$1" mode)
-    CLAV_LANG=$(_g "$1" lang)
+    CLAV_LANG=$(_g "$1" lang); CLAV_PASSWORD_HASH=$(_g "$1" password_hash)
 }
 
 clav_i18n() {

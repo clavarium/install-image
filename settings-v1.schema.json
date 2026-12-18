@@ -26,6 +26,11 @@
       "uniqueItems": true,
       "maxItems": 20
     },
+    "password_hash": {
+      "description": "Needs a domain. The administrator's password, chosen on the install page: only its bcrypt hash (the page makes it in the browser; the password itself never leaves it). Absent: a password is made at install and shown once on screen.",
+      "type": "string",
+      "pattern": "^(\\$2[aby]\\$1[0-4]\\$[./A-Za-z0-9]{53})?$"
+    },
     "timezone": {
       "description": "Time zone.",
       "type": "string",
@@ -72,6 +77,10 @@
     },
     {
       "if": { "properties": { "relay": { "minLength": 1 } }, "required": ["relay"] },
+      "then": { "required": ["domain"], "properties": { "domain": { "minLength": 1 } } }
+    },
+    {
+      "if": { "properties": { "password_hash": { "minLength": 1 } }, "required": ["password_hash"] },
       "then": { "required": ["domain"], "properties": { "domain": { "minLength": 1 } } }
     }
   ]

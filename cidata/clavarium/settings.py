@@ -5,7 +5,8 @@
 
 The checks follow settings-v1.schema.json, read from beside this file: type, const,
 enum, pattern, items, uniqueItems, maxItems, required, additionalProperties, and
-the schema's two conditions (a domain needs operators; a relay needs a domain).
+the schema's three conditions (a domain needs operators; a relay, or a chosen
+password, needs a domain).
 Derived keys for `get`: mode (local | direct | relay), host (machine name), lang
 (the language of `locale`: fr for fr_FR.UTF-8, picks the stick's messages).
 Errors stay in English: a file that fails its check cannot be trusted for its language.
@@ -80,6 +81,8 @@ def check(data, schema):
         raise Bad('key "operators": at least one address with a domain')
     if data.get('relay') and not data.get('domain'):
         raise Bad('key "domain": a relay needs a domain')
+    if data.get('password_hash') and not data.get('domain'):
+        raise Bad('key "domain": a chosen password needs a domain (trial mode has no sign-in)')
 
 
 def normal(data, schema):
