@@ -2,6 +2,8 @@
 
 Made from your browser at https://clavarium.org/install-new.html (experimental).
 
+Version: 0.4.0-next.1 (file `VERSION`; it follows Clavarium: the image installs the stable 0.3.2, this is the work toward 0.4.0).
+
 Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md) (English only, hooks on).
 
 ## clavarium-install.img (phase 1)
